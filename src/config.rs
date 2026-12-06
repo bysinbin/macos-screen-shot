@@ -292,6 +292,7 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
+    #[ignore = "Requires an interactive Windows desktop session without ScreenShot already running"]
     fn default_windows_hotkeys_register_cleanly() {
         use global_hotkey::GlobalHotKeyManager;
 

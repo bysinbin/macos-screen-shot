@@ -26,7 +26,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run Tests
-        run: cargo test
+        run: cargo test -- --nocapture
 
       - name: Build Windows Executable & Icon
         shell: pwsh
@@ -56,7 +56,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run Tests
-        run: cargo test
+        run: cargo test -- --nocapture
 
       - name: Build macOS App Bundle
         run: |

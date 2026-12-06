@@ -447,6 +447,44 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
+    fn windows_shell_window_filter_rules() {
+        assert!(CapturedScreen::is_ignored_windows_shell_window(
+            "Program Manager",
+            "Windows Explorer",
+            1920,
+            1080,
+            1920,
+            1080
+        ));
+        assert!(CapturedScreen::is_ignored_windows_shell_window(
+            "",
+            "explorer.exe",
+            1920,
+            1080,
+            1920,
+            1080
+        ));
+        assert!(CapturedScreen::is_ignored_windows_shell_window(
+            "ScreenShot",
+            "ScreenShot.exe",
+            1920,
+            1080,
+            1920,
+            1080
+        ));
+        assert!(!CapturedScreen::is_ignored_windows_shell_window(
+            "Visual Studio Code",
+            "Code.exe",
+            1200,
+            800,
+            1920,
+            1080
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "Requires a Windows desktop session with an active display"]
     fn windows_monitor_and_window_detection_work() {
         let monitor =
             CapturedScreen::select_target_monitor().expect("Monitor enumeration failed on Windows");
@@ -465,31 +503,6 @@ mod tests {
             assert!(!win.title.eq_ignore_ascii_case("ScreenShot"));
             assert!(win.width >= 50 && win.height >= 50);
         }
-
-        assert!(CapturedScreen::is_ignored_windows_shell_window(
-            "Program Manager",
-            "Windows Explorer",
-            w,
-            h,
-            w,
-            h
-        ));
-        assert!(CapturedScreen::is_ignored_windows_shell_window(
-            "",
-            "explorer.exe",
-            w,
-            h,
-            w,
-            h
-        ));
-        assert!(!CapturedScreen::is_ignored_windows_shell_window(
-            "Visual Studio Code",
-            "Code.exe",
-            1200,
-            800,
-            w,
-            h
-        ));
     }
 
     #[cfg(target_os = "windows")]
