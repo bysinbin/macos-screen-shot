@@ -28,15 +28,37 @@ impl Default for AppConfig {
             .to_string_lossy()
             .to_string();
 
+        #[cfg(target_os = "macos")]
+        let (area_mod, area_key, fs_mod, fs_key, pin_mod, pin_key) = (
+            "ALT",  // ⌥A
+            "KeyA",
+            "ALT",  // ⌥S
+            "KeyS",
+            "ALT",  // ⌥P
+            "KeyP",
+        );
+
+        // On Windows, Win+Shift+S (Snipping Tool) and Win+Shift+P are commonly reserved,
+        // so default to: Win+Shift+A (Area), Win+Shift+X (Fullscreen), Alt+P (Pin).
+        #[cfg(not(target_os = "macos"))]
+        let (area_mod, area_key, fs_mod, fs_key, pin_mod, pin_key) = (
+            "CMD_SHIFT", // Win+Shift+A
+            "KeyA",
+            "CMD_SHIFT", // Win+Shift+X
+            "KeyX",
+            "ALT",       // Alt+P
+            "KeyP",
+        );
+
         Self {
-            area_hotkey_modifier: "ALT".to_string(), // ⌥A
-            area_hotkey_key: "KeyA".to_string(),
+            area_hotkey_modifier: area_mod.to_string(),
+            area_hotkey_key: area_key.to_string(),
 
-            fullscreen_hotkey_modifier: "ALT".to_string(), // ⌥S
-            fullscreen_hotkey_key: "KeyS".to_string(),
+            fullscreen_hotkey_modifier: fs_mod.to_string(),
+            fullscreen_hotkey_key: fs_key.to_string(),
 
-            pin_hotkey_modifier: "ALT".to_string(), // ⌥P
-            pin_hotkey_key: "KeyP".to_string(),
+            pin_hotkey_modifier: pin_mod.to_string(),
+            pin_hotkey_key: pin_key.to_string(),
 
             auto_copy_to_clipboard: true,
             auto_save_to_folder: false,
@@ -76,10 +98,21 @@ impl AppConfig {
         Ok(())
     }
 
+    pub fn file_extension(&self) -> &'static str {
+        if self.image_format.eq_ignore_ascii_case("JPEG")
+            || self.image_format.eq_ignore_ascii_case("JPG")
+        {
+            "jpg"
+        } else {
+            "png"
+        }
+    }
+
     pub fn parse_modifier(s: &str) -> Option<Modifiers> {
         match s {
             "ALT" => Some(Modifiers::ALT),
             "CMD_SHIFT" => Some(Modifiers::META | Modifiers::SHIFT),
+            "CTRL_SHIFT" => Some(Modifiers::CONTROL | Modifiers::SHIFT),
             "CTRL_ALT" => Some(Modifiers::CONTROL | Modifiers::ALT),
             "CMD_ALT" => Some(Modifiers::META | Modifiers::ALT),
             _ => Some(Modifiers::ALT),
@@ -92,6 +125,7 @@ impl AppConfig {
             "KeyB" => Code::KeyB,
             "KeyC" => Code::KeyC,
             "KeyD" => Code::KeyD,
+            "KeyF" => Code::KeyF,
             "KeyP" => Code::KeyP,
             "KeyR" => Code::KeyR,
             "KeyS" => Code::KeyS,
@@ -125,13 +159,53 @@ impl AppConfig {
         )
     }
 
+    pub fn modifier_options() -> &'static [(&'static str, &'static str)] {
+        #[cfg(target_os = "macos")]
+        {
+            &[
+                ("ALT", "⌥ (Option)"),
+                ("CMD_SHIFT", "⌘ + ⇧ (Cmd + Shift)"),
+                ("CTRL_SHIFT", "⌃ + ⇧ (Ctrl + Shift)"),
+                ("CTRL_ALT", "⌃ + ⌥ (Ctrl + Option)"),
+                ("CMD_ALT", "⌘ + ⌥ (Cmd + Option)"),
+            ]
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            &[
+                ("CMD_SHIFT", "Win + Shift"),
+                ("CTRL_SHIFT", "Ctrl + Shift"),
+                ("ALT", "Alt"),
+                ("CTRL_ALT", "Ctrl + Alt"),
+                ("CMD_ALT", "Win + Alt"),
+            ]
+        }
+    }
+
     pub fn modifier_display(m: &str) -> &'static str {
-        match m {
-            "ALT" => "⌥ (Option)",
-            "CMD_SHIFT" => "⌘ + ⇧ (Cmd + Shift)",
-            "CTRL_ALT" => "⌃ + ⌥ (Ctrl + Option)",
-            "CMD_ALT" => "⌘ + ⌥ (Cmd + Option)",
-            _ => "⌥ (Option)",
+        #[cfg(target_os = "macos")]
+        {
+            match m {
+                "ALT" => "⌥ (Option)",
+                "CMD_SHIFT" => "⌘ + ⇧ (Cmd + Shift)",
+                "CTRL_SHIFT" => "⌃ + ⇧ (Ctrl + Shift)",
+                "CTRL_ALT" => "⌃ + ⌥ (Ctrl + Option)",
+                "CMD_ALT" => "⌘ + ⌥ (Cmd + Option)",
+                _ => "⌥ (Option)",
+            }
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            match m {
+                "ALT" => "Alt",
+                "CMD_SHIFT" => "Win + Shift",
+                "CTRL_SHIFT" => "Ctrl + Shift",
+                "CTRL_ALT" => "Ctrl + Alt",
+                "CMD_ALT" => "Win + Alt",
+                _ => "Win + Shift",
+            }
         }
     }
 
@@ -141,6 +215,7 @@ impl AppConfig {
             "KeyB" => "B",
             "KeyC" => "C",
             "KeyD" => "D",
+            "KeyF" => "F",
             "KeyP" => "P",
             "KeyR" => "R",
             "KeyS" => "S",
@@ -154,13 +229,90 @@ impl AppConfig {
     }
 
     pub fn hotkey_full_label(modifier: &str, key: &str) -> String {
+        #[cfg(target_os = "macos")]
         let mod_sym = match modifier {
             "ALT" => "⌥",
             "CMD_SHIFT" => "⌘⇧",
+            "CTRL_SHIFT" => "⌃⇧",
             "CTRL_ALT" => "⌃⌥",
             "CMD_ALT" => "⌘⌥",
             _ => "⌥",
         };
+
+        #[cfg(not(target_os = "macos"))]
+        let mod_sym = match modifier {
+            "ALT" => "Alt+",
+            "CMD_SHIFT" => "Win+Shift+",
+            "CTRL_SHIFT" => "Ctrl+Shift+",
+            "CTRL_ALT" => "Ctrl+Alt+",
+            "CMD_ALT" => "Win+Alt+",
+            _ => "Win+Shift+",
+        };
+
         format!("{}{}", mod_sym, Self::key_display(key))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_hotkeys_match_platform() {
+        let cfg = AppConfig::default();
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(cfg.area_hotkey_modifier, "CMD_SHIFT");
+            assert_eq!(cfg.area_hotkey_key, "KeyA");
+            assert_eq!(
+                AppConfig::hotkey_full_label(&cfg.area_hotkey_modifier, &cfg.area_hotkey_key),
+                "Win+Shift+A"
+            );
+            assert_eq!(
+                AppConfig::hotkey_full_label(
+                    &cfg.fullscreen_hotkey_modifier,
+                    &cfg.fullscreen_hotkey_key
+                ),
+                "Win+Shift+X"
+            );
+            assert_eq!(
+                AppConfig::hotkey_full_label(&cfg.pin_hotkey_modifier, &cfg.pin_hotkey_key),
+                "Alt+P"
+            );
+        }
+        assert_eq!(cfg.file_extension(), "png");
+    }
+
+    #[test]
+    fn ctrl_shift_modifier_parses() {
+        let m = AppConfig::parse_modifier("CTRL_SHIFT");
+        assert_eq!(m, Some(Modifiers::CONTROL | Modifiers::SHIFT));
+        assert_eq!(AppConfig::parse_code("KeyF"), Code::KeyF);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn default_windows_hotkeys_register_cleanly() {
+        use global_hotkey::GlobalHotKeyManager;
+
+        let cfg = AppConfig::default();
+        let manager = GlobalHotKeyManager::new().expect("GlobalHotKeyManager init failed");
+        let area = cfg.to_area_hotkey();
+        let fs = cfg.to_fullscreen_hotkey();
+        let pin = cfg.to_pin_hotkey();
+
+        manager
+            .register(area)
+            .expect("Default area hotkey (Win+Shift+A) failed to register");
+        manager
+            .register(fs)
+            .expect("Default fullscreen hotkey (Win+Shift+X) failed to register");
+        manager
+            .register(pin)
+            .expect("Default pin hotkey (Win+Shift+P) failed to register");
+
+        let _ = manager.unregister(area);
+        let _ = manager.unregister(fs);
+        let _ = manager.unregister(pin);
     }
 }

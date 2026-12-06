@@ -108,4 +108,10 @@ fn main() {
 
     img.save("app_icon_1024.png").expect("Failed to save master icon");
     println!("✓ app_icon_1024.png başarıyla oluşturuldu.");
+
+    let ico_img = image::imageops::resize(&img, 256, 256, image::imageops::FilterType::Lanczos3);
+    ico_img
+        .save("app_icon.ico")
+        .expect("Failed to save Windows icon");
+    println!("✓ app_icon.ico başarıyla oluşturuldu.");
 }

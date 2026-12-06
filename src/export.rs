@@ -274,3 +274,40 @@ pub fn default_desktop_filename() -> PathBuf {
     let filename = format!("Ekran Resmi {}.png", now.format("%Y-%m-%d %H.%M.%S"));
     desktop.join(filename)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bake_and_crop_scales_and_renders_annotations() {
+        let src = RgbaImage::from_pixel(300, 200, Rgba([20, 30, 40, 255]));
+        let mut annotations = AnnotationState::default();
+        annotations.items.push(AnnotationItem::Rectangle {
+            rect: Rect::from_min_max(Pos2::new(20.0, 20.0), Pos2::new(80.0, 60.0)),
+            stroke_color: Color32::from_rgb(255, 0, 0),
+            stroke_width: 2.0,
+            fill: false,
+        });
+        annotations.add_step(Pos2::new(50.0, 40.0));
+
+        // Simulate 150% DPI scaling (scale_x = 1.5, scale_y = 1.5)
+        let crop_rect = Rect::from_min_max(Pos2::new(10.0, 10.0), Pos2::new(110.0, 90.0));
+        let baked = bake_and_crop(&src, crop_rect, 1.5, 1.5, &annotations);
+
+        assert_eq!(baked.width(), 150);
+        assert_eq!(baked.height(), 120);
+        // Step badge center should be painted (not background pixel)
+        let center_px = baked.get_pixel(60, 45);
+        assert_ne!(*center_px, Rgba([20, 30, 40, 255]));
+    }
+
+    #[test]
+    fn default_desktop_filename_is_windows_safe() {
+        let path = default_desktop_filename();
+        let name = path.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("Ekran Resmi "));
+        assert!(name.ends_with(".png"));
+        assert!(!name.contains(':'), "Filename must not contain ':' on Windows");
+    }
+}

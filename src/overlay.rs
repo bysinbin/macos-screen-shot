@@ -2,6 +2,7 @@ use crate::annotation::{AnnotationItem, AnnotationState, Tool};
 use crate::capture::CapturedScreen;
 use crate::export::{bake_and_crop, copy_to_clipboard, default_desktop_filename, save_to_file};
 use crate::magnifier::Magnifier;
+use crate::platform::{self, NativeWindow};
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontFamily, FontId, Key, Pos2, Rect, Stroke,
     TextureHandle, Vec2,
@@ -42,10 +43,15 @@ pub struct OverlayApp {
     // Trigger pin window
     pub pin_requested: Option<RgbaImage>,
     pub is_finished: bool,
+
+    // Platform window & preferences
+    native_window: NativeWindow,
+    show_magnifier: bool,
+    enforce_bounds_frames: u8,
 }
 
 impl OverlayApp {
-    pub fn new(captured: CapturedScreen) -> Self {
+    pub fn new(captured: CapturedScreen, native_window: NativeWindow, show_magnifier: bool) -> Self {
         Self {
             captured,
             texture: None,
@@ -62,6 +68,28 @@ impl OverlayApp {
             toast_message: None,
             pin_requested: None,
             is_finished: false,
+            native_window,
+            show_magnifier,
+            enforce_bounds_frames: 4,
+        }
+    }
+
+    fn open_save_as_dialog(&mut self, sel: Rect, scale_x: f32, scale_y: f32) {
+        let baked = bake_and_crop(&self.captured.image, sel, scale_x, scale_y, &self.annotations);
+        // Drop always-on-top on Windows so the native Save dialog opens in front of the overlay.
+        self.native_window.set_topmost(false);
+        let picked = rfd::FileDialog::new()
+            .set_file_name("Ekran Resmi.png")
+            .add_filter("PNG Image", &["png"])
+            .add_filter("JPEG Image", &["jpg", "jpeg"])
+            .save_file();
+        self.native_window.set_topmost(true);
+        self.native_window.activate_app();
+
+        if let Some(path) = picked {
+            if let Ok(()) = save_to_file(&baked, &path) {
+                self.show_toast("Başarıyla kaydedildi");
+            }
         }
     }
 
@@ -95,45 +123,40 @@ impl OverlayApp {
     }
 
     fn find_best_window_at(&self, mouse_pos: Pos2, scale_x: f32, scale_y: f32, screen_size: Vec2) -> Option<(Rect, String)> {
-        let mut candidates: Vec<_> = self.captured.windows.iter().filter(|w| {
-            let wx = w.x as f32 / scale_x;
-            let wy = w.y as f32 / scale_y;
-            let ww = w.width as f32 / scale_x;
-            let wh = w.height as f32 / scale_y;
-            let r = Rect::from_min_size(Pos2::new(wx, wy), Vec2::new(ww, wh));
-            r.contains(mouse_pos)
-        }).collect();
+        let mut fallback: Option<(Rect, String)> = None;
 
-        if candidates.is_empty() {
-            return None;
+        // `captured.windows` is ordered top-to-bottom by OS Z-order.
+        for w in &self.captured.windows {
+            let x0 = (w.x as f32 / scale_x).clamp(0.0, screen_size.x);
+            let y0 = (w.y as f32 / scale_y).clamp(0.0, screen_size.y);
+            let x1 = ((w.x + w.width as i32) as f32 / scale_x).clamp(0.0, screen_size.x);
+            let y1 = ((w.y + w.height as i32) as f32 / scale_y).clamp(0.0, screen_size.y);
+            let ww = x1 - x0;
+            let wh = y1 - y0;
+            if ww < 20.0 || wh < 20.0 {
+                continue;
+            }
+
+            let rect = Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(ww, wh));
+            if !rect.contains(mouse_pos) {
+                continue;
+            }
+
+            let title = if !w.title.is_empty() {
+                w.title.clone()
+            } else {
+                w.app_name.clone()
+            };
+
+            if !w.title.is_empty() {
+                return Some((rect, title));
+            }
+            if fallback.is_none() {
+                fallback = Some((rect, title));
+            }
         }
 
-        // Sort candidates:
-        // 1. Prefer windows with real titles (main application windows)
-        // 2. Prefer larger area (so we pick the full window, not a toolbar, tab, or sub-container)
-        candidates.sort_by(|a, b| {
-            let a_has_title = !a.title.is_empty();
-            let b_has_title = !b.title.is_empty();
-            if a_has_title != b_has_title {
-                return b_has_title.cmp(&a_has_title);
-            }
-            let a_area = (a.width as u64) * (a.height as u64);
-            let b_area = (b.width as u64) * (b.height as u64);
-            b_area.cmp(&a_area)
-        });
-
-        let best = candidates.first()?;
-        let wx = (best.x as f32 / scale_x).clamp(0.0, screen_size.x);
-        let wy = (best.y as f32 / scale_y).clamp(0.0, screen_size.y);
-        let ww = (best.width as f32 / scale_x).min(screen_size.x - wx);
-        let wh = (best.height as f32 / scale_y).min(screen_size.y - wy);
-        let rect = Rect::from_min_size(Pos2::new(wx, wy), Vec2::new(ww, wh));
-        let title = if !best.title.is_empty() {
-            best.title.clone()
-        } else {
-            best.app_name.clone()
-        };
-        Some((rect, title))
+        fallback
     }
 
     fn handle_cursor_icon(pos: HandlePosition) -> CursorIcon {
@@ -149,6 +172,20 @@ impl OverlayApp {
 impl eframe::App for OverlayApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.enforce_bounds_frames > 0 {
+            let first_frame = self.enforce_bounds_frames == 4;
+            self.enforce_bounds_frames -= 1;
+            self.native_window.enforce_overlay_bounds(
+                self.captured.monitor_x,
+                self.captured.monitor_y,
+                self.captured.physical_width,
+                self.captured.physical_height,
+            );
+            if first_frame {
+                self.native_window.activate_app();
+            }
+        }
+
         let total_rect = ui.max_rect();
         let screen_size = total_rect.size();
         if screen_size.x < 10.0 || screen_size.y < 10.0 {
@@ -195,8 +232,11 @@ impl eframe::App for OverlayApp {
             }
         }
 
-        // Quick Save (Cmd+Shift+S or Space)
-        if ctx.input(|i| i.key_pressed(Key::Space)) && self.selection.is_some() {
+        // Quick Save (Space)
+        if self.annotations.active_text_pos.is_none()
+            && ctx.input(|i| i.key_pressed(Key::Space))
+            && self.selection.is_some()
+        {
             if let Some(sel) = self.normalized_selection() {
                 let baked = bake_and_crop(&self.captured.image, sel, scale_x, scale_y, &self.annotations);
                 let path = default_desktop_filename();
@@ -206,8 +246,18 @@ impl eframe::App for OverlayApp {
             }
         }
 
-        // Copy (Enter or Cmd+C)
-        let copy_pressed = ctx.input(|i| i.key_pressed(Key::Enter) || (i.modifiers.command && i.key_pressed(Key::C)));
+        // Save As (Cmd+S / Ctrl+S)
+        if self.annotations.active_text_pos.is_none()
+            && ctx.input(|i| i.modifiers.command && i.key_pressed(Key::S))
+        {
+            if let Some(sel) = self.normalized_selection() {
+                self.open_save_as_dialog(sel, scale_x, scale_y);
+            }
+        }
+
+        // Copy (Enter or Cmd+C / Ctrl+C)
+        let copy_pressed = self.annotations.active_text_pos.is_none()
+            && ctx.input(|i| i.key_pressed(Key::Enter) || (i.modifiers.command && i.key_pressed(Key::C)));
         if copy_pressed {
             if let Some(sel) = self.normalized_selection() {
                 let baked = bake_and_crop(&self.captured.image, sel, scale_x, scale_y, &self.annotations);
@@ -219,8 +269,10 @@ impl eframe::App for OverlayApp {
             }
         }
 
-        // Undo (Cmd+Z)
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Z)) {
+        // Undo (Cmd+Z / Ctrl+Z)
+        if self.annotations.active_text_pos.is_none()
+            && ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Z))
+        {
             self.annotations.undo();
         }
 
@@ -409,7 +461,7 @@ impl eframe::App for OverlayApp {
             );
 
             // Magnifier Loupe when not selecting
-            if !self.is_dragging_new {
+            if self.show_magnifier && !self.is_dragging_new {
                 if let Some(hex) = Magnifier::render(&painter, mouse_pos, &self.captured.image, scale_x, scale_y, screen_size) {
                     if ctx.input(|i| i.key_pressed(Key::C)) {
                         let mut clip = arboard::Clipboard::new().ok();
@@ -425,7 +477,7 @@ impl eframe::App for OverlayApp {
         // 9. Floating Toolbar (Rendered above or below selection)
         let mut toolbar_rect: Option<Rect> = None;
         if let Some(sel) = norm_sel {
-            let toolbar_width = 850.0;
+            let toolbar_width = 850.0_f32.min((screen_size.x - 20.0).max(200.0));
             let toolbar_height = 44.0;
 
             let mut tb_x = sel.center().x - toolbar_width * 0.5;
@@ -435,8 +487,10 @@ impl eframe::App for OverlayApp {
             if tb_y + toolbar_height > screen_size.y - 10.0 {
                 tb_y = sel.min.y - toolbar_height - 12.0;
             }
-            tb_x = tb_x.clamp(10.0, screen_size.x - toolbar_width - 10.0);
-            tb_y = tb_y.clamp(10.0, screen_size.y - toolbar_height - 10.0);
+            let max_tb_x = (screen_size.x - toolbar_width - 10.0).max(10.0);
+            let max_tb_y = (screen_size.y - toolbar_height - 10.0).max(10.0);
+            tb_x = tb_x.clamp(10.0, max_tb_x);
+            tb_y = tb_y.clamp(10.0, max_tb_y);
 
             let tb_rect = Rect::from_min_size(Pos2::new(tb_x, tb_y), Vec2::new(toolbar_width, toolbar_height));
             toolbar_rect = Some(tb_rect);
@@ -447,6 +501,7 @@ impl eframe::App for OverlayApp {
             painter.rect_stroke(tb_rect, 12.0, Stroke::new(1.0, Color32::from_white_alpha(45)), egui::StrokeKind::Middle);
 
             // Render toolbar widgets using a sub-ui area
+            let mut trigger_save_as = false;
             let mut child_ui = ui.new_child(egui::UiBuilder::new().max_rect(tb_rect));
             child_ui.spacing_mut().item_spacing = Vec2::new(5.0, 0.0);
             child_ui.horizontal_centered(|ui| {
@@ -581,7 +636,8 @@ impl eframe::App for OverlayApp {
                 ui.painter().line_segment([uc + Vec2::new(4.0, -2.0), uc + Vec2::new(-4.0, -2.0)], Stroke::new(1.8, u_col));
                 ui.painter().line_segment([uc + Vec2::new(-4.0, -2.0), uc + Vec2::new(-1.0, -5.0)], Stroke::new(1.8, u_col));
                 ui.painter().line_segment([uc + Vec2::new(-4.0, -2.0), uc + Vec2::new(-1.0, 1.0)], Stroke::new(1.8, u_col));
-                if u_resp.on_hover_text("Geri Al (Cmd+Z)").clicked() {
+                let undo_tip = format!("Geri Al ({}+Z)", platform::cmd_key_label());
+                if u_resp.on_hover_text(undo_tip).clicked() {
                     self.annotations.undo();
                 }
 
@@ -615,18 +671,9 @@ impl eframe::App for OverlayApp {
                 let save_btn = egui::Button::new(egui::RichText::new("💾 Kaydet").size(12.0).color(Color32::WHITE))
                     .fill(Color32::from_rgb(50, 50, 54))
                     .corner_radius(6.0);
-                if ui.add(save_btn).on_hover_text("Dosya Olarak Kaydet (Cmd+S)").clicked() {
-                    let baked = bake_and_crop(&self.captured.image, sel, scale_x, scale_y, &self.annotations);
-                    if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("Ekran Resmi.png")
-                        .add_filter("PNG Image", &["png"])
-                        .add_filter("JPEG Image", &["jpg", "jpeg"])
-                        .save_file()
-                    {
-                        if let Ok(()) = save_to_file(&baked, &path) {
-                            self.show_toast("Başarıyla kaydedildi");
-                        }
-                    }
+                let save_tip = format!("Dosya Olarak Kaydet ({}+S)", platform::cmd_key_label());
+                if ui.add(save_btn).on_hover_text(save_tip).clicked() {
+                    trigger_save_as = true;
                 }
 
                 // Copy Button (📋)
@@ -652,6 +699,10 @@ impl eframe::App for OverlayApp {
                     self.is_finished = true;
                 }
             });
+
+            if trigger_save_as {
+                self.open_save_as_dialog(sel, scale_x, scale_y);
+            }
         }
 
         // Dynamic Cursor feedback

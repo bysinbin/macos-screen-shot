@@ -57,7 +57,11 @@ impl eframe::App for PinApp {
 
         // Render pinned image
         if let Some(tex) = &self.texture {
-            let orig_size = Vec2::new(self.image.width() as f32, self.image.height() as f32);
+            let scale = ctx.pixels_per_point().max(1.0);
+            let orig_size = Vec2::new(
+                self.image.width() as f32 / scale,
+                self.image.height() as f32 / scale,
+            );
             let display_size = orig_size * self.zoom;
             let center = panel_rect.center();
             let draw_rect = Rect::from_center_size(center, display_size);

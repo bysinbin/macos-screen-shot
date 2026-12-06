@@ -1,5 +1,8 @@
 /target
+/dist
 .DS_Store
 *.swp
 *.app
+*.exe
 app_icon_1024.png
+app_icon.ico

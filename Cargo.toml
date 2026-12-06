@@ -14,11 +14,26 @@ global-hotkey = "0.8.0"
 image = "0.25.10"
 imageproc = { version = "0.27.0", default-features = false }
 muda = "0.21.0"
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSWindow"] }
-objc2-foundation = { version = "0.3", features = ["NSDate", "NSRunLoop"] }
 rfd = "0.17.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 tray-icon = "0.26.0"
 xcap = "0.9.8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSWindow"] }
+objc2-foundation = { version = "0.3", features = ["NSDate", "NSRunLoop"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
